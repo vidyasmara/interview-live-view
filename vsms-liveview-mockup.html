@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VSMS — Live View</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #F0F2F5; --surface: #FFFFFF; --surface-2: #F7F8FA;
+      --border: #E2E6EA; --border-strong: #C8CDD4;
+      --text-primary: #1A2332; --text-secondary: #5A6475; --text-muted: #9BA4B0;
+      --accent: #1D4ED8; --accent-hover: #1E40AF; --accent-light: #EFF4FF;
+      --danger: #DC2626; --danger-light: #FEF2F2;
+      --idle: #EA580C; --idle-light: #FFF1E8;
+      --success: #16A34A; --success-light: #F0FDF4;
+      --font: 'Inter', system-ui, sans-serif;
+    }
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: var(--font); background: var(--bg); color: var(--text-primary); font-size: 14px; line-height: 1.5; min-height: 100vh; }
+    .app-shell { display: grid; grid-template-columns: 220px 1fr; grid-template-rows: 52px 1fr; min-height: 100vh; }
+    .topbar { grid-column: 1/-1; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; gap: 12px; }
+    .topbar-logo { font-weight: 700; font-size: 15px; color: var(--accent); display: flex; align-items: center; gap: 8px; }
+    .topbar-logo svg { width: 22px; height: 22px; }
+    .topbar-divider { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+    .topbar-breadcrumb { font-size: 13px; color: var(--text-secondary); }
+    .topbar-breadcrumb span { color: var(--text-primary); font-weight: 500; }
+    .topbar-right { margin-left: auto; display:flex; align-items:center; gap:10px; }
+    .live-indicator { display:flex; align-items:center; gap:6px; font-size:12px; color: var(--text-secondary); }
+    .live-dot { width:7px; height:7px; border-radius:50%; background: var(--success); }
+    .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+    .sidebar { background: var(--surface); border-right: 1px solid var(--border); padding: 16px 0; }
+    .nav-section-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); padding: 12px 16px 6px; }
+    .nav-item { display: flex; align-items: center; gap: 10px; padding: 8px 16px; font-size: 13px; color: var(--text-secondary); cursor: pointer; border-left: 3px solid transparent; }
+    .nav-item:hover { background: var(--surface-2); }
+    .nav-item.active { background: var(--accent-light); color: var(--accent); border-left-color: var(--accent); font-weight: 500; }
+    .nav-item svg { width: 16px; height: 16px; flex-shrink: 0; }
+    .main { padding: 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+    .page-header { display:flex; align-items:flex-start; justify-content:space-between; }
+    .page-title { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+    .page-subtitle { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
+
+    .update-pill { font-size:12px; color: var(--text-muted); background: var(--surface); border:1px solid var(--border); padding:6px 12px; border-radius:6px; display:flex; align-items:center; gap:6px; }
+
+    .layout { display:grid; grid-template-columns: 1fr 360px; gap:16px; align-items:start; height: 640px; }
+
+    .map-card { background: var(--surface); border:1px solid var(--border); border-radius:10px; overflow:hidden; height: 100%; display:flex; flex-direction:column; }
+    .map-toolbar { padding:10px 14px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+    .legend { display:flex; align-items:center; gap:14px; font-size:12px; color: var(--text-secondary); }
+    .legend-item { display:flex; align-items:center; gap:6px; }
+    .legend-dot { width:9px; height:9px; border-radius:50%; }
+    .btn-reset { margin-left:auto; padding:6px 12px; border-radius:6px; font-size:12px; font-weight:600; font-family:var(--font); cursor:pointer; border:1px solid var(--border-strong); background:var(--surface); color:var(--text-secondary); }
+    .btn-reset:hover { background: var(--surface-2); }
+
+    .map-canvas-wrap { flex:1; position:relative; background: #E8EDF3; overflow:hidden; }
+    .map-inner { position:absolute; inset:0; transform-origin: 0 0; transition: transform 0.5s ease; }
+    .map-grid {
+      position:absolute; inset:0;
+      background-image:
+        linear-gradient(rgba(0,0,0,0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,0,0,0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+
+    .vehicle-marker {
+      position:absolute;
+      width:30px;
+      height:30px;
+      border-radius:50%;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      cursor:pointer;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+      border: 2px solid #fff;
+      transform: translate(-50%, -50%);
+      transition: box-shadow 0.15s;
+      z-index: 5;
+    }
+    .vehicle-marker:hover { box-shadow: 0 0 0 4px rgba(29,78,216,0.25); }
+    .vehicle-marker.selected { box-shadow: 0 0 0 4px rgba(29,78,216,0.4); z-index: 10; }
+    .vehicle-marker svg { width:16px; height:16px; color:#fff; }
+    .vehicle-marker-label {
+      position:absolute;
+      top:-34px;
+      left:50%;
+      transform:translateX(-50%);
+      font-size:10px;
+      font-weight:700;
+      background: var(--text-primary);
+      color:#fff;
+      padding:3px 7px;
+      border-radius:4px;
+      white-space:nowrap;
+      text-align:center;
+      line-height:1.4;
+    }
+    .vehicle-marker-label .plate-line {
+      font-weight:500;
+      font-size:9px;
+      opacity:0.75;
+      display:block;
+    }
+
+    .marker-moving { background: var(--success); }
+    .marker-idle { background: var(--idle); }
+    .marker-parking { background: var(--danger); }
+
+    /* List */
+    .list-card { background: var(--surface); border:1px solid var(--border); border-radius:10px; overflow:hidden; height:100%; display:flex; flex-direction:column; }
+    .card-header { padding:14px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+    .card-title { font-size:14px; font-weight:600; }
+    .card-badge { font-size:11px; font-weight:600; padding:2px 8px; border-radius:99px; background: var(--accent-light); color: var(--accent); }
+
+    .filter-row { padding:10px 14px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:8px; }
+    .filter-row input, .filter-row select {
+      width:100%; padding:7px 10px; border:1px solid var(--border-strong); border-radius:6px;
+      font-size:13px; font-family:var(--font); outline:none; color: var(--text-primary); background: var(--surface);
+    }
+    .filter-row select { appearance:none; -webkit-appearance:none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239BA4B0' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position: right 10px center; padding-right:28px; }
+    .filter-row input:focus, .filter-row select:focus { border-color: var(--accent); box-shadow:0 0 0 3px rgba(29,78,216,0.1); }
+
+    .vehicle-list { overflow-y:auto; flex:1; }
+    .vehicle-item { padding:12px 16px; border-bottom:1px solid var(--border); cursor:pointer; display:flex; gap:10px; align-items:flex-start; transition: background 0.1s; }
+    .vehicle-item:last-child { border-bottom:none; }
+    .vehicle-item:hover { background: var(--surface-2); }
+    .vehicle-item.selected { background: var(--accent-light); border-left: 3px solid var(--accent); }
+    .vehicle-color-dot { width:10px; height:10px; border-radius:50%; margin-top:4px; flex-shrink:0; }
+    .vehicle-info { flex:1; min-width:0; }
+    .vehicle-name { font-size:13px; font-weight:600; }
+    .vehicle-meta { font-size:11px; color: var(--text-secondary); margin-top:2px; }
+    .vehicle-right { display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
+    .vehicle-speed { font-size:12px; font-weight:600; }
+
+    .status-chip { display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:99px; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.3px; }
+    .status-chip.normal { background: var(--success-light); color: var(--success); }
+    .status-chip.idle { background: var(--idle-light); color: var(--idle); }
+    .status-chip.parking { background: var(--danger-light); color: var(--danger); }
+
+    /* Vehicle Detail Modal */
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 100; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+    .modal-overlay.visible { opacity: 1; pointer-events: all; }
+    .modal { background: var(--surface); border-radius: 12px; width: 420px; box-shadow: 0 20px 60px rgba(0,0,0,0.2); overflow: hidden; }
+    .modal-header { padding: 18px 20px; border-bottom: 1px solid var(--border); display:flex; align-items:center; gap:12px; }
+    .modal-icon { width:36px; height:36px; border-radius:8px; background: var(--accent-light); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+    .modal-icon svg { width:18px; height:18px; color: var(--accent); }
+    .modal-title { font-size: 15px; font-weight: 600; }
+    .modal-subtitle { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+    .modal-body { padding: 20px; display:flex; flex-direction:column; gap:4px; }
+    .modal-detail-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); }
+    .modal-detail-row:last-child { border-bottom: none; }
+    .modal-detail-label { font-size: 12px; color: var(--text-secondary); }
+    .modal-detail-value { font-size: 13px; font-weight: 600; }
+    .modal-footer { padding: 16px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; }
+    .btn-secondary { padding: 8px 16px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); font-size: 13px; font-weight: 500; font-family: var(--font); color: var(--text-secondary); cursor: pointer; }
+    .btn-secondary:hover { background: var(--surface-2); }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="topbar-logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13" rx="2"/><path d="M16 8h4l3 5v3h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+      VSMS
+    </div>
+    <div class="topbar-divider"></div>
+    <div class="topbar-breadcrumb">Fleet Management / <span>Live View</span></div>
+    <div class="topbar-right">
+      <div class="live-indicator"><span class="live-dot"></span>Live</div>
+      <div class="avatar">AM</div>
+    </div>
+  </header>
+  <aside class="sidebar">
+    <div class="nav-section-label">Fleet</div>
+    <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>Dashboard</div>
+    <div class="nav-item active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M2 12h4m12 0h4M12 2v4m0 12v4"/></svg>Live View</div>
+    <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13" rx="2"/><path d="M16 8h4l3 5v3h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>Vehicles</div>
+    <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>Driver Assignment</div>
+    <div class="nav-section-label">Safety</div>
+    <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Alerts</div>
+    <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/></svg>Reports</div>
+  </aside>
+  <main class="main">
+    <div class="page-header">
+      <div>
+        <div class="page-title">Live View</div>
+        <div class="page-subtitle">Real-time vehicle positions across the mine site</div>
+      </div>
+      <div class="update-pill" id="lastUpdated">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        Last updated: 09:14:02 AM
+      </div>
+    </div>
+
+    <div class="layout">
+      <!-- Map -->
+      <div class="map-card">
+        <div class="map-toolbar">
+          <div class="legend">
+            <div class="legend-item"><span class="legend-dot" style="background:var(--success)"></span>Moving</div>
+            <div class="legend-item"><span class="legend-dot" style="background:var(--idle)"></span>Idle</div>
+            <div class="legend-item"><span class="legend-dot" style="background:var(--danger)"></span>Parking</div>
+          </div>
+          <button class="btn-reset" onclick="resetMapView()">Reset View</button>
+        </div>
+        <div class="map-canvas-wrap" id="mapCanvas">
+          <div class="map-inner" id="mapInner">
+          <div class="map-grid"></div>
+
+          <!-- Vehicle markers -->
+          <div class="vehicle-marker marker-moving" style="left:140px; top:220px;" onclick="openDetail('TRK-007')" data-id="TRK-007">
+            <div class="vehicle-marker-label">TRK-007<span class="plate-line">B 1234 XY</span></div>
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2l1.5-4.5h11L19 13h2v6h-2v-2H5v2H3v-6zm4-4l-1 4h12l-1-4H7z"/></svg>
+          </div>
+
+          <div class="vehicle-marker marker-idle" style="left:260px; top:380px;" onclick="openDetail('TRK-003')" data-id="TRK-003">
+            <div class="vehicle-marker-label">TRK-003<span class="plate-line">B 5678 AB</span></div>
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2l1.5-4.5h11L19 13h2v6h-2v-2H5v2H3v-6zm4-4l-1 4h12l-1-4H7z"/></svg>
+          </div>
+
+          <div class="vehicle-marker marker-moving" style="left:560px; top:160px;" onclick="openDetail('TRK-012')" data-id="TRK-012">
+            <div class="vehicle-marker-label">TRK-012<span class="plate-line">B 2211 CD</span></div>
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2l1.5-4.5h11L19 13h2v6h-2v-2H5v2H3v-6zm4-4l-1 4h12l-1-4H7z"/></svg>
+          </div>
+
+          <div class="vehicle-marker marker-moving" style="left:380px; top:300px;" onclick="openDetail('TRK-001')" data-id="TRK-001">
+            <div class="vehicle-marker-label">TRK-001<span class="plate-line">B 9900 EF</span></div>
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2l1.5-4.5h11L19 13h2v6h-2v-2H5v2H3v-6zm4-4l-1 4h12l-1-4H7z"/></svg>
+          </div>
+
+          <!-- TRK-009 moved to far corner of the map, away from TRK-001, so the wrong-zoom-target bug is unmistakable -->
+          <div class="vehicle-marker marker-parking" style="left:720px; top:70px;" onclick="openDetail('TRK-009')" data-id="TRK-009">
+            <div class="vehicle-marker-label">TRK-009<span class="plate-line">B 3344 GH</span></div>
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h2l1.5-4.5h11L19 13h2v6h-2v-2H5v2H3v-6zm4-4l-1 4h12l-1-4H7z"/></svg>
+          </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Vehicle List -->
+      <div class="list-card">
+        <div class="card-header">
+          <div class="card-title">Vehicles</div>
+          <div class="card-badge" id="vehicleCountBadge">5 online</div>
+        </div>
+        <div class="filter-row">
+          <!-- BUG #4: typing here does not filter the list at all -->
+          <input type="text" id="searchInput" placeholder="Search vehicle or driver..." />
+          <!-- BUG #3: changing this updates the badge text but does not actually filter the list/map -->
+          <select id="statusFilter" onchange="applyStatusFilter()">
+            <option value="">All Status</option>
+            <option value="moving">Moving</option>
+            <option value="idle">Idle</option>
+            <option value="parking">Parking</option>
+          </select>
+        </div>
+        <div class="vehicle-list" id="vehicleList">
+
+          <div class="vehicle-item" data-id="TRK-007" data-status="moving" onclick="openDetail('TRK-007')">
+            <span class="vehicle-color-dot" style="background:var(--success)"></span>
+            <div class="vehicle-info">
+              <div class="vehicle-name">TRK-007 — Budi Santoso</div>
+              <div class="vehicle-meta">-7.2105, 112.7325 · Updated 2s ago</div>
+            </div>
+            <div class="vehicle-right">
+              <span class="status-chip normal">Normal</span>
+              <span class="vehicle-speed">34 km/h</span>
+            </div>
+          </div>
+
+          <div class="vehicle-item" data-id="TRK-003" data-status="idle" onclick="openDetail('TRK-003')">
+            <span class="vehicle-color-dot" style="background:var(--idle)"></span>
+            <div class="vehicle-info">
+              <div class="vehicle-name">TRK-003 — Rendi Kurniawan</div>
+              <div class="vehicle-meta">-7.2148, 112.7390 · Updated 5s ago</div>
+            </div>
+            <div class="vehicle-right">
+              <span class="status-chip idle">Idle</span>
+              <span class="vehicle-speed">0 km/h</span>
+            </div>
+          </div>
+
+          <div class="vehicle-item" data-id="TRK-012" data-status="moving" onclick="openDetail('TRK-012')">
+            <span class="vehicle-color-dot" style="background:var(--success)"></span>
+            <div class="vehicle-info">
+              <div class="vehicle-name">TRK-012 — Ahmad Fauzi</div>
+              <div class="vehicle-meta">-7.2090, 112.7410 · Updated 1s ago</div>
+            </div>
+            <div class="vehicle-right">
+              <span class="status-chip normal">Normal</span>
+              <span class="vehicle-speed">18 km/h</span>
+            </div>
+          </div>
+
+          <div class="vehicle-item" data-id="TRK-001" data-status="moving" onclick="openDetail('TRK-001')">
+            <span class="vehicle-color-dot" style="background:var(--success)"></span>
+            <div class="vehicle-info">
+              <div class="vehicle-name">TRK-001 — Wahyu Prasetyo</div>
+              <div class="vehicle-meta">-7.2165, 112.7355 · Updated 3s ago</div>
+            </div>
+            <div class="vehicle-right">
+              <span class="status-chip normal">Normal</span>
+              <span class="vehicle-speed">29 km/h</span>
+            </div>
+          </div>
+
+          <div class="vehicle-item" data-id="TRK-009" data-status="parking" onclick="openDetail('TRK-009')">
+            <span class="vehicle-color-dot" style="background:var(--danger)"></span>
+            <div class="vehicle-info">
+              <div class="vehicle-name">TRK-009 — Slamet Riyadi</div>
+              <div class="vehicle-meta">-7.2210, 112.7460 · Updated 4s ago</div>
+            </div>
+            <div class="vehicle-right">
+              <span class="status-chip parking">Parking</span>
+              <span class="vehicle-speed">0 km/h</span>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Vehicle Detail Modal -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13" rx="2"/><path d="M16 8h4l3 5v3h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+      </div>
+      <div>
+        <div class="modal-title" id="dName">—</div>
+        <div class="modal-subtitle" id="dId">—</div>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="modal-detail-row"><span class="modal-detail-label">License Plate</span><span class="modal-detail-value" id="dPlate">—</span></div>
+      <div class="modal-detail-row"><span class="modal-detail-label">Driver</span><span class="modal-detail-value" id="dDriver">—</span></div>
+      <div class="modal-detail-row"><span class="modal-detail-label">Status</span><span class="modal-detail-value" id="dStatus">—</span></div>
+      <div class="modal-detail-row"><span class="modal-detail-label">Speed</span><span class="modal-detail-value" id="dSpeed">—</span></div>
+      <div class="modal-detail-row"><span class="modal-detail-label">Coordinates</span><span class="modal-detail-value" id="dCoords">—</span></div>
+      <div class="modal-detail-row"><span class="modal-detail-label">Last Updated</span><span class="modal-detail-value" id="dUpdated">—</span></div>
+    </div>
+    <div class="modal-footer">
+      <!-- BUG #5: missing parentheses means this references the function instead of calling it — Close button does nothing -->
+      <button class="btn-secondary" onclick="closeModal">Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Vehicle master data — this is the "correct" source of truth
+  const vehicles = {
+    'TRK-007': { name: 'Budi Santoso', plate: 'B 1234 XY', status: 'Normal', speed: '34 km/h', coords: '-7.2105, 112.7325', updated: '2s ago' },
+    'TRK-003': { name: 'Rendi Kurniawan', plate: 'B 5678 AB', status: 'Idle', speed: '0 km/h', coords: '-7.2148, 112.7390', updated: '5s ago' },
+    'TRK-012': { name: 'Ahmad Fauzi', plate: 'B 2211 CD', status: 'Normal', speed: '18 km/h', coords: '-7.2090, 112.7410', updated: '1s ago' },
+    'TRK-001': { name: 'Wahyu Prasetyo', plate: 'B 9900 EF', status: 'Normal', speed: '29 km/h', coords: '-7.2165, 112.7355', updated: '3s ago' },
+    'TRK-009': { name: 'Slamet Riyadi', plate: 'B 3344 GH', status: 'Parking', speed: '0 km/h', coords: '-7.2210, 112.7460', updated: '4s ago' },
+  };
+
+  // Marker pixel positions on the map canvas (must match the inline left/top styles above)
+  const markerPositions = {
+    'TRK-007': { left: 140, top: 220 },
+    'TRK-003': { left: 260, top: 380 },
+    'TRK-012': { left: 560, top: 160 },
+    'TRK-001': { left: 380, top: 300 },
+    'TRK-009': { left: 720, top: 70 },
+  };
+
+  function centerMapOn(id) {
+    // BUG #5: clicking TRK-009 centers/zooms the map onto TRK-001's position instead of its own
+    let targetId = id;
+    if (id === 'TRK-009') {
+      targetId = 'TRK-001';
+    }
+
+    const pos = markerPositions[targetId];
+    const wrap = document.getElementById('mapCanvas');
+    const scale = 1.8;
+    const offsetX = (wrap.clientWidth / 2) - (pos.left * scale);
+    const offsetY = (wrap.clientHeight / 2) - (pos.top * scale);
+
+    document.getElementById('mapInner').style.transform =
+      `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+  }
+
+  function resetMapView() {
+    document.getElementById('mapInner').style.transform = 'none';
+  }
+
+  function openDetail(id) {
+    document.querySelectorAll('.vehicle-marker').forEach(m => m.classList.toggle('selected', m.dataset.id === id));
+    document.querySelectorAll('.vehicle-item').forEach(item => item.classList.toggle('selected', item.dataset.id === id));
+
+    centerMapOn(id);
+
+    const v = vehicles[id];
+    document.getElementById('dName').textContent = v.name;
+    document.getElementById('dId').textContent = id;
+
+    // BUG: TRK-007's marker on the map shows its correct plate (B 1234 XY),
+    // but this modal intentionally shows TRK-003's plate instead — map and modal disagree
+    let plateToShow = v.plate;
+    if (id === 'TRK-007') {
+      plateToShow = vehicles['TRK-003'].plate; // wrong plate injected here
+    }
+    document.getElementById('dPlate').textContent = plateToShow;
+
+    document.getElementById('dDriver').textContent = v.name;
+    document.getElementById('dStatus').textContent = v.status;
+    document.getElementById('dSpeed').textContent = v.speed;
+    document.getElementById('dCoords').textContent = v.coords;
+    document.getElementById('dUpdated').textContent = v.updated;
+
+    document.getElementById('modalOverlay').classList.add('visible');
+  }
+
+  function closeModal() {
+    document.getElementById('modalOverlay').classList.remove('visible');
+  }
+
+  // BUG #3: this only changes the badge label — it never actually hides/shows any vehicle-item or marker
+  function applyStatusFilter() {
+    const val = document.getElementById('statusFilter').value;
+    const labels = { moving: '3 moving', idle: '1 idle', parking: '1 parking', '': '5 online' };
+    document.getElementById('vehicleCountBadge').textContent = labels[val];
+    // intentionally no filtering logic applied to #vehicleList or map markers
+  }
+
+  // BUG #4: no input listener is attached to #searchInput — typing does nothing
+
+  document.getElementById('modalOverlay').addEventListener('click', function(e) { if (e.target === this) closeModal(); });
+</script>
+</body>
+</html>
